@@ -13,8 +13,19 @@ dotenv.config({ path: path.join(__dirname, ".env") });
 const app = express();
 app.use(express.json());
 
+const normalizeOrigin = (url) =>
+  typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
+
+const clientUrls = (process.env.CLIENT_URL || "")
+  .split(",")
+  .map(normalizeOrigin)
+  .filter(Boolean);
+
 const allowedOrigins = [
-  process.env.CLIENT_URL,
+  ...clientUrls,
+  normalizeOrigin(process.env.RENDER_EXTERNAL_URL),
+  "https://eventora-1-qocr.onrender.com",
+  "https://eventora-u7oj.onrender.com",
   "http://localhost:5173",
   "http://127.0.0.1:5173",
   "http://localhost:5174",
@@ -26,10 +37,12 @@ const allowedOrigins = [
 app.use(
   cors({
     origin: (origin, callback) => {
+      const cleanOrigin = normalizeOrigin(origin);
       if (
-        !origin ||
-        allowedOrigins.includes(origin) ||
-        /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):\d+$/.test(origin)
+        !cleanOrigin ||
+        allowedOrigins.includes(cleanOrigin) ||
+        /^https:\/\/[a-zA-Z0-9-]+\.onrender\.com$/.test(cleanOrigin) ||
+        /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):\d+$/.test(cleanOrigin)
       ) {
         return callback(null, true);
       }
