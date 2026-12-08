@@ -77,12 +77,78 @@ const getTransporter = () => {
   };
 };
 
+const deliverEmail = async ({ to, toName, subject, text, html }) => {
+  const brevoApiKey = process.env.BREVO_API_KEY?.trim();
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+  const senderEmail = (process.env.EMAIL_FROM || process.env.EMAIL_USER || "").trim();
+
+  if (brevoApiKey) {
+    if (!senderEmail) {
+      throw new Error("EMAIL_FROM or EMAIL_USER must be configured for Brevo");
+    }
+    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "api-key": brevoApiKey,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sender: { name: COMPANY_NAME, email: senderEmail },
+        to: [{ email: to, ...(toName ? { name: toName } : {}) }],
+        subject,
+        htmlContent: html,
+        textContent: text,
+      }),
+    });
+
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error(`Brevo API error (${response.status}): ${details}`);
+    }
+    return true;
+  }
+
+  if (resendApiKey) {
+    const fromAddress = senderEmail || "onboarding@resend.dev";
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: `${COMPANY_NAME} <${fromAddress}>`,
+        to: [to],
+        subject,
+        html,
+        text,
+      }),
+    });
+
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error(`Resend API error (${response.status}): ${details}`);
+    }
+    return true;
+  }
+
+  const { user, transporter } = getTransporter();
+  await transporter.sendMail({
+    from: `"${COMPANY_NAME}" <${user}>`,
+    to,
+    subject,
+    text,
+    html,
+  });
+  return true;
+};
+
 const sendBookingEmail = async (userEmail, username, eventTitle) => {
   if (!userEmail || !username || !eventTitle) {
     throw new Error("Recipient, username, and event title are required");
   }
 
-  const { user, transporter } = getTransporter();
   const safeName = escapeHtml(username);
   const safeEvent = escapeHtml(eventTitle);
 
@@ -134,9 +200,9 @@ const sendBookingEmail = async (userEmail, username, eventTitle) => {
     `,
   });
 
-  await transporter.sendMail({
-    from: `"${COMPANY_NAME}" <${user}>`,
+  await deliverEmail({
     to: userEmail,
+    toName: username,
     subject: `${COMPANY_NAME} | Booking Confirmed: ${eventTitle}`,
     text,
     html,
@@ -150,7 +216,6 @@ const sendOtpEmail = async (userEmail, otp, type = "accountVerification") => {
     throw new Error("Recipient email and OTP are required");
   }
 
-  const { user, transporter } = getTransporter();
   const actionLabel = formatOtpType(type);
   const safeAction = escapeHtml(actionLabel);
   const safeOtp = escapeHtml(otp);
@@ -196,8 +261,7 @@ const sendOtpEmail = async (userEmail, otp, type = "accountVerification") => {
     `,
   });
 
-  await transporter.sendMail({
-    from: `"${COMPANY_NAME}" <${user}>`,
+  await deliverEmail({
     to: userEmail,
     subject: `${COMPANY_NAME} | Verification Code for ${actionLabel}`,
     text,
